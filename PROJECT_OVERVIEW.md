@@ -99,8 +99,9 @@ oranges (native ARM64 Swift CLI)
 ### `.github/` (CI-only; users never build the bridge)
 | File | Responsibility |
 | :--- | :--- |
-| `.github/msteamclient/steam_helper.c` | Minimal Windows `steam.exe` launcher compiled with `mingw-w64`. Populates `HKCU\Software\Valve\Steam\ActiveProcess` for 32-bit and 64-bit `msteamclient.dll`, quotes arguments using Windows `CommandLineToArgvW` rules, spawns the target game, and forwards its exit code. |
-| `.github/scripts/build-msteamclient.sh` | Compiles `steam.exe`, fetches Valve's Proton `msteamclient`, adapts `steamclient.so` references to `steamclient.dylib`, renames it to `msteamclient`, builds it inside a Wine source tree on the release runner, installs artifacts, and writes `bridge-meta.json`. |
+| `.github/workflows/release.yml` | Runs tests and builds, packages, and publishes release artifacts. |
+| `msteamclient/steam_helper.c` | Minimal Windows `steam.exe` launcher compiled with `mingw-w64`. Populates `HKCU\Software\Valve\Steam\ActiveProcess` for 32-bit and 64-bit `msteamclient.dll`, quotes arguments using Windows `CommandLineToArgvW` rules, spawns the target game, and forwards its exit code. |
+| `msteamclient/build.py` | Python build entry point that compiles `steam.exe`, fetches Valve's Proton `msteamclient`, adapts `steamclient.so` references to `steamclient.dylib`, renames it to `msteamclient`, builds it inside a Wine source tree on the release runner, installs artifacts, and writes `bridge-meta.json`. |
 
 ### `Tests/OrangesCoreTests/`
 - `OrangesCoreTests.swift` — Unit tests covering VDF parsing (including case-insensitivity), *Mirror's Edge* DXVK auto-provisioning, Rosetta 2 & Rosemary launch plans, `SteamBridge` + `D3DMetal` combined `WINEDLLPATH` / `WINEDLLOVERRIDES` composition, slugification, and drag-and-drop path unescaping.

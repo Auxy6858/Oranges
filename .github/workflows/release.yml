@@ -50,7 +50,7 @@ jobs:
       - name: Build macOS Steam bridge (steam.exe + 64-bit/32-bit msteamclient)
         env:
           ORANGES_BRIDGE_DIR: ${{ github.workspace }}/dist/bundle/msteamclient
-        run: ./.github/scripts/build-msteamclient.sh --fetch-wine
+        run: python3 ./msteamclient/build.py --fetch-wine
 
       - name: Package release assets
         env:
