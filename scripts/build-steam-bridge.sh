@@ -14,8 +14,8 @@ BRIDGE_SRC_DIR="$SCRIPT_DIR/steam-bridge"
 INSTALL_ROOT="${ORANGES_BRIDGE_DIR:-$HOME/Library/Application Support/Oranges/steam-bridge}"
 PROTON_REPO="${PROTON_REPO:-https://github.com/ValveSoftware/Proton.git}"
 PROTON_BRANCH="${PROTON_BRANCH:-proton_9.0}"
-WINE_REPO="${WINE_REPO:-https://github.com/wine-mirror/wine.git}"
-WINE_BRANCH="${WINE_BRANCH:-wine-9.0}"
+WINE_REPO="${WINE_REPO:-https://github.com/ValveSoftware/wine.git}"
+WINE_BRANCH="${WINE_BRANCH:-proton_9.0}"
 MACOS_MIN="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 FETCH_WINE=0
 
@@ -161,8 +161,21 @@ if entry not in text:
     ac_path.write_text(text, encoding="utf-8")
 PY
 
-echo "==> Generating Wine configure script and config.h.in..."
-(cd "$WINE_SRC" && autoheader && autoconf)
+echo "==> Generating Wine headers, syscall tables, and configure script..."
+(
+    cd "$WINE_SRC"
+    if [[ -x dlls/winevulkan/make_vulkan && ! -f include/wine/vulkan.h ]]; then
+        ./dlls/winevulkan/make_vulkan -x vk.xml
+    fi
+    if [[ -x tools/make_specfiles ]]; then
+        ./tools/make_specfiles || true
+    fi
+    if [[ -x tools/make_requests ]]; then
+        ./tools/make_requests
+    fi
+    autoheader
+    autoconf
+)
 
 WINE_BUILD="$WORK_DIR/wine-build"
 mkdir -p "$WINE_BUILD"
@@ -209,7 +222,7 @@ echo "==> Configuring x86-64 Wine build for lsteamclient (64-bit + 32-bit WoW64)
         --without-v4l2 \
         --without-wayland \
         CC="clang -arch x86_64 -mmacosx-version-min=$MACOS_MIN" \
-        CXX="clang++ -arch x86_64 -mmacosx-version-min=$MACOS_MIN" \
+        CXX="clang++ -arch x86_64 -mmacosx-version-min=$MACOS_MIN -std=gnu++17" \
         CROSSCC="x86_64-w64-mingw32-gcc" \
         i386_CC="i686-w64-mingw32-gcc" \
         x86_64_CC="x86_64-w64-mingw32-gcc"
