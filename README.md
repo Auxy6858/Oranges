@@ -26,6 +26,11 @@ swift test
 
 The compiled CLI binary is located at `.build/release/oranges`.
 
+## GitHub Releases & CI
+
+- Every push to `main` runs `.github/workflows/ci.yml` (`swift test` and `swift build -c release --arch arm64` on `macos-latest`).
+- Pushing a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) or manually triggering **Release** in GitHub Actions builds and uploads `oranges-macos-arm64`, `oranges-<tag>-macos-arm64.tar.gz`, and `SHA256SUMS.txt` to **GitHub Releases**.
+
 ## Setting Up the Steam Bridge (for Steam-DRM Games like Mirror's Edge)
 
 1. Install the build tools on your Mac:
