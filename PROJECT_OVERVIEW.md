@@ -6,7 +6,7 @@ It is designed around four core goals:
 1. **Zero-friction Steam game launching** with automatic, isolated per-game Wine bottles (`steam-<appID>`).
 2. **Interactive terminal UX** on launch (`↑`/`↓` game selection, live status badges, quick toggles, and guided drag-and-drop GPTK import).
 3. **Clean legal boundaries** — Apple's proprietary `D3DMetal` (Game Porting Toolkit) is never bundled or mirrored; users import their own DMG directly from Apple Developer.
-4. **Native macOS Steamworks bridging** via a macOS-adapted `lsteamclient` + `steam.exe` helper so Steam-DRM games (including 32-bit DX9 titles like *Mirror's Edge*) authenticate against the already-running native macOS Steam client without patching `/Applications/Steam.app`.
+4. **Native macOS Steamworks bridging** via a macOS-adapted `msteamclient` + `steam.exe` helper so Steam-DRM games (including 32-bit DX9 titles like *Mirror's Edge*) authenticate against the already-running native macOS Steam client without patching `/Applications/Steam.app`.
 
 ---
 
@@ -31,7 +31,7 @@ It is designed around four core goals:
 │  • config.json               — Global defaults                       │
 │  • bottles/steam-<appID>/    — Isolated WINEPREFIX + oranges.json    │
 │  • gptk/{external,wine}/     — User-imported D3DMetal payload        │
-│  • steam-bridge/wine/        — Built lsteamclient + steam.exe        │
+│  • msteamclient/wine/        — Built msteamclient + steam.exe        │
 │  • logs/<bottleID>.log       — Per-bottle stdout/stderr logs         │
 └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -53,13 +53,13 @@ oranges (native ARM64 Swift CLI)
   │
   ├── x86-64 Wine + MSync (or ESync)
   │     ├── WINEPREFIX = ~/Library/Application Support/Oranges/bottles/steam-<appID>
-  │     ├── WINEDLLPATH = <gptk/wine>:<steam-bridge/wine>:<existing>
-  │     └── WINEDLLOVERRIDES = graphics shims + lsteamclient=b
+  │     ├── WINEDLLPATH = <gptk/wine>:<msteamclient/wine>:<existing>
+  │     └── WINEDLLOVERRIDES = graphics shims + msteamclient=b
   │
   ├── Steamworks Bridge (when built)
   │     └── steam.exe helper → sets HKCU\Software\Valve\Steam\ActiveProcess
-  │           → game loads lsteamclient.dll (32-bit syswow64 or 64-bit system32)
-  │           → thunks to lsteamclient.so → dlopen(native steamclient.dylib)
+  │           → game loads msteamclient.dll (32-bit syswow64 or 64-bit system32)
+  │           → thunks to msteamclient.so → dlopen(native steamclient.dylib)
   │           → talks to running native macOS Steam client
   │
   └── Graphics Backend
@@ -79,13 +79,13 @@ oranges (native ARM64 Swift CLI)
 ### `Sources/OrangesCore/`
 | File | Responsibility |
 | :--- | :--- |
-| `Paths.swift` | Central Application Support directory layout (`bottles/`, `engines/`, `gptk/`, `steam-bridge/`, `logs/`, `config.json`) and Steam root default. |
+| `Paths.swift` | Central Application Support directory layout (`bottles/`, `engines/`, `gptk/`, `msteamclient/`, `logs/`, `config.json`) and Steam root default. |
 | `Models.swift` | Core enums (`HostRunner`, `GraphicsBackend`, `SyncMode`), serializable configs (`GlobalConfig`, `BottleConfig`), `SteamGame`, `GPTKMetadata`, and `OrangesError`. |
 | `VDFParser.swift` | Zero-dependency Valve KeyValues/VDF tokenizer and parser with case-insensitive key lookup for Steam manifests. |
 | `SteamLibrary.swift` | Parses `libraryfolders.vdf` and `appmanifest_*.acf`, filters out non-Windows installs and Steamworks tools, and ranks candidate `.exe` files with a strict weak ordering comparator. |
 | `BottleManager.swift` | Loads/saves global and per-bottle JSON configs, automatically creates isolated bottles per game, applies known DX9 defaults (e.g., *Mirror's Edge* `17410` → `dxvk`), and handles bottle deletion. |
 | `GPTKImporter.swift` | Mounts a user-provided `.dmg` read-only via `hdiutil`, backs up prior payloads to `.old`, and copies both `redist/lib/external/` and `redist/lib/wine/` together using `ditto` to preserve symlinks, frameworks, and signatures. |
-| `SteamBridge.swift` | Locates native macOS `steamclient.dylib`, checks if `steam_osx` is running, verifies `lsteamclient` (64-bit, 32-bit, Unix) and `steam.exe`, stages DLLs into bottle `system32`/`syswow64`, and builds Steamworks environment variables. |
+| `SteamBridge.swift` | Locates native macOS `steamclient.dylib`, checks if `steam_osx` is running, verifies `msteamclient` (64-bit, 32-bit, Unix) and `steam.exe`, stages DLLs into bottle `system32`/`syswow64`, and builds Steamworks environment variables. |
 | `GameLauncher.swift` | Resolves `wine64`/`rosemary`/`wineserver`, composes `WINEDLLPATH` and `WINEDLLOVERRIDES`, auto-initializes prefixes via `wineboot --init`, executes games under Rosetta 2 or Rosemary, and terminates hanging prefixes via `wineserver -k`. |
 | `ProcessRunner.swift` | Runs child processes with a `Sendable` lock-protected capture buffer, EOF handler cleanup, optional live terminal streaming, and guaranteed log file closure. |
 | `InputPathParser.swift` | Normalizes file paths dragged and dropped into macOS Terminal/iTerm2 (backslash escapes, single/double quotes, trailing whitespace, and `~` expansion). |
@@ -96,11 +96,11 @@ oranges (native ARM64 Swift CLI)
 | `OrangesCLI.swift` | `@main` command tree (`dashboard` default, `run`, `steam`, `gptk`, `bridge`, `config`, `kill`). |
 | `DashboardCommand.swift` | POSIX `termios` raw-mode interactive dashboard with `↑`/`↓` navigation, `r`/`g` toggles, safe `Ctrl-C` terminal restoration, non-TTY fallback, and guided drag-and-drop GPTK DMG import. |
 
-### `scripts/`
+### `.github/` (CI-only; users never build the bridge)
 | File | Responsibility |
 | :--- | :--- |
-| `scripts/steam-bridge/steam_helper.c` | Minimal Windows `steam.exe` launcher compiled with `mingw-w64`. Populates `HKCU\Software\Valve\Steam\ActiveProcess` for 32-bit and 64-bit `lsteamclient.dll`, quotes arguments using Windows `CommandLineToArgvW` rules, spawns the target game, and forwards its exit code. |
-| `scripts/build-steam-bridge.sh` | Compiles `steam.exe`, fetches Valve's Proton `lsteamclient`, adapts `steamclient.so` references to `steamclient.dylib`, stages/builds against a local Wine source tree (`WINE_SRC`), installs artifacts, and writes `bridge-meta.json`. |
+| `.github/msteamclient/steam_helper.c` | Minimal Windows `steam.exe` launcher compiled with `mingw-w64`. Populates `HKCU\Software\Valve\Steam\ActiveProcess` for 32-bit and 64-bit `msteamclient.dll`, quotes arguments using Windows `CommandLineToArgvW` rules, spawns the target game, and forwards its exit code. |
+| `.github/scripts/build-msteamclient.sh` | Compiles `steam.exe`, fetches Valve's Proton `msteamclient`, adapts `steamclient.so` references to `steamclient.dylib`, renames it to `msteamclient`, builds it inside a Wine source tree on the release runner, installs artifacts, and writes `bridge-meta.json`. |
 
 ### `Tests/OrangesCoreTests/`
 - `OrangesCoreTests.swift` — Unit tests covering VDF parsing (including case-insensitivity), *Mirror's Edge* DXVK auto-provisioning, Rosetta 2 & Rosemary launch plans, `SteamBridge` + `D3DMetal` combined `WINEDLLPATH` / `WINEDLLOVERRIDES` composition, slugification, and drag-and-drop path unescaping.
@@ -117,7 +117,7 @@ oranges (native ARM64 Swift CLI)
 | `oranges steam reset <appID>` | Stop and delete a Steam game's automatic bottle so it recreates cleanly on next launch. |
 | `oranges gptk import <path.dmg>` | Mount and extract Apple's *Evaluation environment for Windows games* `.dmg` into Oranges. |
 | `oranges gptk status` | Show whether D3DMetal is imported along with source metadata. |
-| `oranges bridge status` | Inspect native macOS `steamclient.dylib`, running Steam state, and built `lsteamclient` / `steam.exe` artifacts. |
+| `oranges bridge status` | Inspect native macOS `steamclient.dylib`, running Steam state, and built `msteamclient` / `steam.exe` artifacts. |
 | `oranges config [flags]` | View or set global defaults (`--wine`, `--rosemary`, `--steam-root`, `--runner`, `--graphics`, `--sync`). |
 | `oranges kill <appID \| bottleID>` | Send `wineserver -k` to a bottle using its configured host runner. |
 
@@ -136,7 +136,7 @@ oranges (native ARM64 Swift CLI)
 3. **Build the Steam bridge (required for Steam-DRM titles like *Mirror's Edge*):**
    ```bash
    brew install mingw-w64 git python3
-   WINE_SRC=/path/to/wine-source ./scripts/build-steam-bridge.sh
+   WINE_SRC=/path/to/wine-source ./scripts/build-msteamclient.sh
    .build/release/oranges bridge status
    ```
 4. **Launch a game:**

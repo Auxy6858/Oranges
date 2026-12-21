@@ -41,7 +41,7 @@ public struct OrangesPaths: Sendable {
     }
 
     public var steamBridgeDirectory: URL {
-        baseDirectory.appendingPathComponent("steam-bridge", isDirectory: true)
+        baseDirectory.appendingPathComponent("msteamclient", isDirectory: true)
     }
 
     public var steamBridgeWineDirectory: URL {

@@ -153,7 +153,7 @@ struct RunCommand: ParsableCommand {
             print("Runner:   \(bottle.runner.rawValue)")
             print("Graphics: \(bottle.graphics.rawValue)")
             print("Sync:     \(bottle.sync.rawValue)")
-            print("Bridge:   \(plan.usesSteamBridge ? "enabled (lsteamclient)" : "direct")")
+            print("Bridge:   \(plan.usesSteamBridge ? "enabled (msteamclient)" : "direct")")
             print("Log:      \(plan.logFile.path)")
             print("Command:  \(plan.executable.path) \(plan.arguments.joined(separator: " "))")
             let displayKeys = [
@@ -174,7 +174,7 @@ struct RunCommand: ParsableCommand {
         if isSteamAppID {
             let bridgeStatus = launcher.steamBridge.status()
             if bridgeStatus.isReady && !bridgeStatus.isNativeSteamRunning {
-                print("Warning: Native macOS Steam is not running. Start Steam so lsteamclient can authenticate.")
+                print("Warning: Native macOS Steam is not running. Start Steam so msteamclient can authenticate.")
             }
         }
 
@@ -328,7 +328,7 @@ struct GPTKStatusCommand: ParsableCommand {
 struct BridgeCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "bridge",
-        abstract: "Inspect the macOS lsteamclient Steam bridge for Steam-DRM games.",
+        abstract: "Inspect the macOS msteamclient Steam bridge for Steam-DRM games.",
         subcommands: [BridgeStatusCommand.self],
         defaultSubcommand: BridgeStatusCommand.self
     )
@@ -337,7 +337,7 @@ struct BridgeCommand: ParsableCommand {
 struct BridgeStatusCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "status",
-        abstract: "Check native Steam detection and lsteamclient bridge installation."
+        abstract: "Check native Steam detection and msteamclient bridge installation."
     )
 
     mutating func run() throws {
@@ -350,9 +350,9 @@ struct BridgeStatusCommand: ParsableCommand {
         print("  Bridge directory:              \(status.bridgeDirectory.path)")
         print("  Native steamclient.dylib:      \(status.nativeSteamDylib?.path ?? "not found")")
         print("  Native Steam running:          \(status.isNativeSteamRunning ? "yes" : "no")")
-        print("  x86_64-unix/lsteamclient.so:   \(status.hasUnixModule ? "present" : "missing")")
-        print("  x86_64-windows/lsteamclient.dll: \(status.hasWin64DLL ? "present" : "missing")")
-        print("  i386-windows/lsteamclient.dll:   \(status.hasWin32DLL ? "present (32-bit ready)" : "missing")")
+        print("  x86_64-unix/msteamclient.so:   \(status.hasUnixModule ? "present" : "missing")")
+        print("  x86_64-windows/msteamclient.dll: \(status.hasWin64DLL ? "present" : "missing")")
+        print("  i386-windows/msteamclient.dll:   \(status.hasWin32DLL ? "present (32-bit ready)" : "missing")")
         print("  steam.exe helper:              \(status.steamHelperExe != nil ? "present" : "missing")")
 
         if let meta = bridge.loadMetadata() {
@@ -361,8 +361,8 @@ struct BridgeStatusCommand: ParsableCommand {
         }
 
         if !status.isInstalled {
-            print("\nTo build the bridge on macOS:")
-            print("  WINE_SRC=/path/to/wine-source ./scripts/build-steam-bridge.sh")
+            print("
+The bundled msteamclient is missing. Reinstall Oranges from the latest GitHub release.")
         }
     }
 }

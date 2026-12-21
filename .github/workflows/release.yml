@@ -47,10 +47,10 @@ jobs:
           fi
           brew install mingw-w64 bison flex autoconf
 
-      - name: Build macOS Steam bridge (steam.exe + 64-bit/32-bit lsteamclient)
+      - name: Build macOS Steam bridge (steam.exe + 64-bit/32-bit msteamclient)
         env:
-          ORANGES_BRIDGE_DIR: ${{ github.workspace }}/dist/bundle/steam-bridge
-        run: ./scripts/build-steam-bridge.sh --fetch-wine
+          ORANGES_BRIDGE_DIR: ${{ github.workspace }}/dist/bundle/msteamclient
+        run: ./.github/scripts/build-msteamclient.sh --fetch-wine
 
       - name: Package release assets
         env:
@@ -68,14 +68,14 @@ jobs:
           cp -R scripts dist/bundle/
 
           tar -czf "dist/oranges-${TAG}-macos-arm64.tar.gz" -C dist/bundle .
-          tar -czf "dist/oranges-steam-bridge-${TAG}-macos-x86_64.tar.gz" -C dist/bundle steam-bridge
+          tar -czf "dist/oranges-msteamclient-${TAG}-macos-x86_64.tar.gz" -C dist/bundle msteamclient
 
           (
             cd dist
             shasum -a 256 \
               "oranges-macos-arm64" \
               "oranges-${TAG}-macos-arm64.tar.gz" \
-              "oranges-steam-bridge-${TAG}-macos-x86_64.tar.gz" > SHA256SUMS.txt
+              "oranges-msteamclient-${TAG}-macos-x86_64.tar.gz" > SHA256SUMS.txt
           )
           rm -rf dist/bundle
           ls -lh dist/
@@ -89,14 +89,14 @@ jobs:
             gh release upload "$TAG" \
               "dist/oranges-macos-arm64" \
               "dist/oranges-${TAG}-macos-arm64.tar.gz" \
-              "dist/oranges-steam-bridge-${TAG}-macos-x86_64.tar.gz" \
+              "dist/oranges-msteamclient-${TAG}-macos-x86_64.tar.gz" \
               "dist/SHA256SUMS.txt" \
               --clobber
           else
             gh release create "$TAG" \
               "dist/oranges-macos-arm64" \
               "dist/oranges-${TAG}-macos-arm64.tar.gz" \
-              "dist/oranges-steam-bridge-${TAG}-macos-x86_64.tar.gz" \
+              "dist/oranges-msteamclient-${TAG}-macos-x86_64.tar.gz" \
               "dist/SHA256SUMS.txt" \
               --target "$GITHUB_SHA" \
               --title "Oranges ${TAG}" \

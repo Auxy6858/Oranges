@@ -80,9 +80,9 @@ final class OrangesCoreTests: XCTestCase {
         try fm.createDirectory(at: win64Dir, withIntermediateDirectories: true)
         try fm.createDirectory(at: win32Dir, withIntermediateDirectories: true)
 
-        fm.createFile(atPath: unixDir.appendingPathComponent("lsteamclient.so").path, contents: Data())
-        fm.createFile(atPath: win64Dir.appendingPathComponent("lsteamclient.dll").path, contents: Data())
-        fm.createFile(atPath: win32Dir.appendingPathComponent("lsteamclient.dll").path, contents: Data())
+        fm.createFile(atPath: unixDir.appendingPathComponent("msteamclient.so").path, contents: Data())
+        fm.createFile(atPath: win64Dir.appendingPathComponent("msteamclient.dll").path, contents: Data())
+        fm.createFile(atPath: win32Dir.appendingPathComponent("msteamclient.dll").path, contents: Data())
         let helperURL = win64Dir.appendingPathComponent("steam.exe")
         fm.createFile(atPath: helperURL.path, contents: Data())
 
@@ -113,7 +113,7 @@ final class OrangesCoreTests: XCTestCase {
         XCTAssertEqual(plan.environment["SteamAppId"], "17410")
         XCTAssertEqual(plan.environment["SteamGameId"], "17410")
         XCTAssertEqual(plan.environment["WINEDLLPATH"], paths.steamBridgeWineDirectory.path)
-        XCTAssertEqual(plan.environment["WINEDLLOVERRIDES"], "d3d9,d3d10core,d3d11,dxgi=n,b;lsteamclient=b")
+        XCTAssertEqual(plan.environment["WINEDLLOVERRIDES"], "d3d9,d3d10core,d3d11,dxgi=n,b;msteamclient=b")
     }
 
     func testBuildLaunchPlanSupportsRosettaAndRosemary() throws {
@@ -217,8 +217,8 @@ final class OrangesCoreTests: XCTestCase {
         let win64Dir = paths.steamBridgeWineDirectory.appendingPathComponent("x86_64-windows", isDirectory: true)
         try fm.createDirectory(at: unixDir, withIntermediateDirectories: true)
         try fm.createDirectory(at: win64Dir, withIntermediateDirectories: true)
-        fm.createFile(atPath: unixDir.appendingPathComponent("lsteamclient.so").path, contents: Data())
-        fm.createFile(atPath: win64Dir.appendingPathComponent("lsteamclient.dll").path, contents: Data())
+        fm.createFile(atPath: unixDir.appendingPathComponent("msteamclient.so").path, contents: Data())
+        fm.createFile(atPath: win64Dir.appendingPathComponent("msteamclient.dll").path, contents: Data())
 
         let launcher = GameLauncher(paths: paths)
         let bottle = BottleConfig(
@@ -245,7 +245,7 @@ final class OrangesCoreTests: XCTestCase {
         )
         XCTAssertEqual(
             plan.environment["WINEDLLOVERRIDES"],
-            "nvngx=b;d3d10core,d3d11,d3d12,dxgi=b;lsteamclient=b"
+            "nvngx=b;d3d10core,d3d11,d3d12,dxgi=b;msteamclient=b"
         )
     }
 
@@ -270,15 +270,15 @@ final class OrangesCoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempRoot) }
 
         let appSupportRoot = tempRoot.appendingPathComponent("app-support", isDirectory: true)
-        let bundledRoot = tempRoot.appendingPathComponent("release-bundle/steam-bridge", isDirectory: true)
+        let bundledRoot = tempRoot.appendingPathComponent("release-bundle/msteamclient", isDirectory: true)
         let fm = FileManager.default
 
         let unixDir = bundledRoot.appendingPathComponent("wine/x86_64-unix", isDirectory: true)
         let win64Dir = bundledRoot.appendingPathComponent("wine/x86_64-windows", isDirectory: true)
         try fm.createDirectory(at: unixDir, withIntermediateDirectories: true)
         try fm.createDirectory(at: win64Dir, withIntermediateDirectories: true)
-        fm.createFile(atPath: unixDir.appendingPathComponent("lsteamclient.so").path, contents: Data([1, 2]))
-        fm.createFile(atPath: win64Dir.appendingPathComponent("lsteamclient.dll").path, contents: Data([3, 4]))
+        fm.createFile(atPath: unixDir.appendingPathComponent("msteamclient.so").path, contents: Data([1, 2]))
+        fm.createFile(atPath: win64Dir.appendingPathComponent("msteamclient.dll").path, contents: Data([3, 4]))
 
         let paths = OrangesPaths(baseDirectory: appSupportRoot)
         let bridge = SteamBridge(paths: paths, bundledBridgeDirectory: bundledRoot)
@@ -288,6 +288,6 @@ final class OrangesCoreTests: XCTestCase {
 
         try bridge.installBundledBridgeIfNeeded()
         XCTAssertEqual(bridge.activeBridgeDirectory, paths.steamBridgeDirectory)
-        XCTAssertTrue(fm.fileExists(atPath: paths.steamBridgeWineDirectory.appendingPathComponent("x86_64-unix/lsteamclient.so").path))
+        XCTAssertTrue(fm.fileExists(atPath: paths.steamBridgeWineDirectory.appendingPathComponent("x86_64-unix/msteamclient.so").path))
     }
 }

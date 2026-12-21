@@ -288,7 +288,7 @@ struct DashboardCommand: ParsableCommand {
 
             let bridgeStatus = launcher.steamBridge.status()
             if bridgeStatus.isReady && !bridgeStatus.isNativeSteamRunning {
-                print("Warning: Native macOS Steam is not running. Start Steam so lsteamclient can authenticate.\n")
+                print("Warning: Native macOS Steam is not running. Start Steam so msteamclient can authenticate.\n")
             }
 
             print("Launching \(updatedBottle.name) [runner=\(updatedBottle.runner.rawValue), graphics=\(updatedBottle.graphics.rawValue), sync=\(updatedBottle.sync.rawValue)]...\n")

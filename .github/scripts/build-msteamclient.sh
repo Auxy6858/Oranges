@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds Oranges' macOS Steam bridge (`steam.exe` + 64-bit/32-bit `lsteamclient.dll` +
-# x86-64 `lsteamclient.so`) and installs it into ORANGES_BRIDGE_DIR
-# (default: ~/Library/Application Support/Oranges/steam-bridge).
+# Builds Oranges' macOS Steam bridge (`steam.exe` + 64-bit/32-bit `msteamclient.dll` +
+# x86-64 `msteamclient.so`) and installs it into ORANGES_BRIDGE_DIR
+# (default: ~/Library/Application Support/Oranges/msteamclient).
 #
-# Usage:
-#   ./scripts/build-steam-bridge.sh --fetch-wine
-#   WINE_SRC=/path/to/wine-source ./scripts/build-steam-bridge.sh
+# CI-only: run by .github/workflows/release.yml. End users never build the bridge;
+# the compiled output ships inside the Oranges release bundle.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRIDGE_SRC_DIR="$SCRIPT_DIR/steam-bridge"
-INSTALL_ROOT="${ORANGES_BRIDGE_DIR:-$HOME/Library/Application Support/Oranges/steam-bridge}"
+BRIDGE_SRC_DIR="$SCRIPT_DIR/../msteamclient"
+INSTALL_ROOT="${ORANGES_BRIDGE_DIR:-$HOME/Library/Application Support/Oranges/msteamclient}"
 PROTON_REPO="${PROTON_REPO:-https://github.com/ValveSoftware/Proton.git}"
 PROTON_BRANCH="${PROTON_BRANCH:-proton_9.0}"
 WINE_REPO="${WINE_REPO:-https://github.com/ValveSoftware/wine.git}"
@@ -30,7 +29,7 @@ for arg in "$@"; do
     esac
 done
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/oranges-steam-bridge.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/oranges-msteamclient.XXXXXX")"
 cleanup() {
     rm -rf "$WORK_DIR"
 }
@@ -73,7 +72,7 @@ ARTIFACTS=("wine/x86_64-windows/steam.exe")
 
 if [[ -z "${WINE_SRC:-}" && "$FETCH_WINE" -eq 0 ]]; then
     echo ""
-    echo "Built steam.exe only. Pass --fetch-wine (or set WINE_SRC=/path/to/wine) to also build lsteamclient."
+    echo "Built steam.exe only. Pass --fetch-wine (or set WINE_SRC=/path/to/wine) to also build msteamclient."
     exit 0
 fi
 
@@ -99,7 +98,7 @@ git clone --depth 1 --filter=blob:none --sparse --branch "$PROTON_BRANCH" \
 git -C "$WORK_DIR/proton" sparse-checkout set lsteamclient
 PROTON_COMMIT="$(git -C "$WORK_DIR/proton" rev-parse HEAD)"
 
-echo "==> Patching lsteamclient for macOS..."
+echo "==> Patching msteamclient for macOS..."
 python3 - "$WORK_DIR/proton/lsteamclient" <<'PY'
 import pathlib, sys
 
@@ -144,16 +143,23 @@ assert old_apple_block in ul, "Could not locate __APPLE__ block in lsteamclient/
 unixlib.write_text(ul.replace(old_apple_block, new_apple_block, 1), encoding="utf-8")
 PY
 
-echo "==> Staging lsteamclient into Wine source tree..."
-rm -rf "$WINE_SRC/dlls/lsteamclient"
-cp -R "$WORK_DIR/proton/lsteamclient" "$WINE_SRC/dlls/lsteamclient"
+echo "==> Staging msteamclient into Wine source tree..."
+rm -rf "$WINE_SRC/dlls/msteamclient"
+cp -R "$WORK_DIR/proton/lsteamclient" "$WINE_SRC/dlls/msteamclient"
+# Rename Valve's lsteamclient module to msteamclient (files, specs, makefile, sources).
+(
+    cd "$WINE_SRC/dlls/msteamclient"
+    for f in $(find . -name '*lsteamclient*'); do mv "$f" "$(dirname "$f")/$(basename "$f" | sed 's/lsteamclient/msteamclient/g')"; done
+    grep -rIl lsteamclient . | xargs sed -i.bak 's/lsteamclient/msteamclient/g'
+    find . -name '*.bak' -delete
+)
 
 python3 - "$WINE_SRC/configure.ac" <<'PY'
 import pathlib, sys
 
 ac_path = pathlib.Path(sys.argv[1])
 text = ac_path.read_text(encoding="utf-8")
-entry = "WINE_CONFIG_MAKEFILE(dlls/lsteamclient)\n"
+entry = "WINE_CONFIG_MAKEFILE(dlls/msteamclient)\n"
 if entry not in text:
     anchor = "WINE_CONFIG_MAKEFILE(dlls/localui/tests)\n"
     assert anchor in text, "Could not locate dlls/localui/tests anchor in configure.ac"
@@ -187,12 +193,12 @@ if [[ "$(uname -m)" == "arm64" ]]; then
     if arch -x86_64 /usr/bin/true 2>/dev/null; then
         RUN_PREFIX=(arch -x86_64)
     else
-        echo "Error: Building x86-64 Wine lsteamclient on Apple Silicon requires Rosetta 2 (install via softwareupdate --install-rosetta)." >&2
+        echo "Error: Building x86-64 Wine msteamclient on Apple Silicon requires Rosetta 2 (install via softwareupdate --install-rosetta)." >&2
         exit 1
     fi
 fi
 
-echo "==> Configuring x86-64 Wine build for lsteamclient (64-bit + 32-bit WoW64)..."
+echo "==> Configuring x86-64 Wine build for msteamclient (64-bit + 32-bit WoW64)..."
 (
     cd "$WINE_BUILD"
     "${RUN_PREFIX[@]}" "$WINE_SRC/configure" \
@@ -228,35 +234,35 @@ echo "==> Configuring x86-64 Wine build for lsteamclient (64-bit + 32-bit WoW64)
         x86_64_CC="x86_64-w64-mingw32-gcc"
 )
 
-UNIX_TARGET="dlls/lsteamclient/lsteamclient.so"
-if grep -q '^dlls/lsteamclient/x86_64-unix/lsteamclient.so:' "$WINE_BUILD/Makefile"; then
-    UNIX_TARGET="dlls/lsteamclient/x86_64-unix/lsteamclient.so"
+UNIX_TARGET="dlls/msteamclient/msteamclient.so"
+if grep -q '^dlls/msteamclient/x86_64-unix/msteamclient.so:' "$WINE_BUILD/Makefile"; then
+    UNIX_TARGET="dlls/msteamclient/x86_64-unix/msteamclient.so"
 fi
 
-echo "==> Building lsteamclient.dll (x86_64 & i386) and $UNIX_TARGET..."
+echo "==> Building msteamclient.dll (x86_64 & i386) and $UNIX_TARGET..."
 (
     cd "$WINE_BUILD"
     "${RUN_PREFIX[@]}" make -j"$JOBS" \
-        dlls/lsteamclient/x86_64-windows/lsteamclient.dll \
-        dlls/lsteamclient/i386-windows/lsteamclient.dll \
+        dlls/msteamclient/x86_64-windows/msteamclient.dll \
+        dlls/msteamclient/i386-windows/msteamclient.dll \
         "$UNIX_TARGET"
 )
 
-cp "$WINE_BUILD/$UNIX_TARGET" "$INSTALL_ROOT/wine/x86_64-unix/lsteamclient.so"
-cp "$WINE_BUILD/dlls/lsteamclient/x86_64-windows/lsteamclient.dll" "$INSTALL_ROOT/wine/x86_64-windows/lsteamclient.dll"
-cp "$WINE_BUILD/dlls/lsteamclient/i386-windows/lsteamclient.dll" "$INSTALL_ROOT/wine/i386-windows/lsteamclient.dll"
+cp "$WINE_BUILD/$UNIX_TARGET" "$INSTALL_ROOT/wine/x86_64-unix/msteamclient.so"
+cp "$WINE_BUILD/dlls/msteamclient/x86_64-windows/msteamclient.dll" "$INSTALL_ROOT/wine/x86_64-windows/msteamclient.dll"
+cp "$WINE_BUILD/dlls/msteamclient/i386-windows/msteamclient.dll" "$INSTALL_ROOT/wine/i386-windows/msteamclient.dll"
 
 ARTIFACTS+=(
-    "wine/x86_64-unix/lsteamclient.so"
-    "wine/x86_64-windows/lsteamclient.dll"
-    "wine/i386-windows/lsteamclient.dll"
+    "wine/x86_64-unix/msteamclient.so"
+    "wine/x86_64-windows/msteamclient.dll"
+    "wine/i386-windows/msteamclient.dll"
 )
 
 echo "==> Verifying built bridge artifacts..."
-lipo -info "$INSTALL_ROOT/wine/x86_64-unix/lsteamclient.so"
-file "$INSTALL_ROOT/wine/x86_64-unix/lsteamclient.so" \
-     "$INSTALL_ROOT/wine/x86_64-windows/lsteamclient.dll" \
-     "$INSTALL_ROOT/wine/i386-windows/lsteamclient.dll" \
+lipo -info "$INSTALL_ROOT/wine/x86_64-unix/msteamclient.so"
+file "$INSTALL_ROOT/wine/x86_64-unix/msteamclient.so" \
+     "$INSTALL_ROOT/wine/x86_64-windows/msteamclient.dll" \
+     "$INSTALL_ROOT/wine/i386-windows/msteamclient.dll" \
      "$INSTALL_ROOT/wine/x86_64-windows/steam.exe"
 
 python3 - "$INSTALL_ROOT/bridge-meta.json" "$PROTON_COMMIT" "${ARTIFACTS[@]}" <<'PY'

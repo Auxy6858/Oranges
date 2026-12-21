@@ -198,7 +198,7 @@ public struct GameLauncher: Sendable {
                 env[key] = value
             }
             dllSearchPaths.append(steamBridge.activeWineDirectory.path)
-            dllOverrides.append("lsteamclient=b")
+            dllOverrides.append("msteamclient=b")
         }
 
         if let existingDLLPath = env["WINEDLLPATH"], !existingDLLPath.isEmpty {

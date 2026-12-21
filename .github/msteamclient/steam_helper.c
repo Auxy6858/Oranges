@@ -12,8 +12,8 @@ static void write_steam_registry(DWORD app_id) {
             0, NULL, REG_OPTION_VOLATILE, KEY_SET_VALUE, NULL, &active_key, NULL) == ERROR_SUCCESS) {
         DWORD pid = GetCurrentProcessId();
         DWORD active_user = 1;
-        const wchar_t *dll32 = L"C:\\windows\\syswow64\\lsteamclient.dll";
-        const wchar_t *dll64 = L"C:\\windows\\system32\\lsteamclient.dll";
+        const wchar_t *dll32 = L"C:\\windows\\syswow64\\msteamclient.dll";
+        const wchar_t *dll64 = L"C:\\windows\\system32\\msteamclient.dll";
 
         RegSetValueExW(active_key, L"pid", 0, REG_DWORD, (const BYTE *)&pid, sizeof(pid));
         RegSetValueExW(active_key, L"ActiveUser", 0, REG_DWORD, (const BYTE *)&active_user, sizeof(active_user));
