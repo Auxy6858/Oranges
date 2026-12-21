@@ -40,6 +40,18 @@ jobs:
       - name: Build release binary (arm64)
         run: swift build -c release --arch arm64
 
+      - name: Install Steam bridge build prerequisites
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            softwareupdate --install-rosetta --agree-to-license
+          fi
+          brew install mingw-w64 bison flex autoconf
+
+      - name: Build macOS Steam bridge (steam.exe + 64-bit/32-bit lsteamclient)
+        env:
+          ORANGES_BRIDGE_DIR: ${{ github.workspace }}/dist/bundle/steam-bridge
+        run: ./scripts/build-steam-bridge.sh --fetch-wine
+
       - name: Package release assets
         env:
           TAG: ${{ steps.meta.outputs.tag }}
@@ -51,13 +63,19 @@ jobs:
           chmod +x "dist/oranges-macos-arm64"
 
           cp "$BIN_PATH" "dist/bundle/oranges"
+          chmod +x "dist/bundle/oranges"
           cp README.md PROJECT_OVERVIEW.md dist/bundle/
           cp -R scripts dist/bundle/
+
           tar -czf "dist/oranges-${TAG}-macos-arm64.tar.gz" -C dist/bundle .
+          tar -czf "dist/oranges-steam-bridge-${TAG}-macos-x86_64.tar.gz" -C dist/bundle steam-bridge
 
           (
             cd dist
-            shasum -a 256 "oranges-macos-arm64" "oranges-${TAG}-macos-arm64.tar.gz" > SHA256SUMS.txt
+            shasum -a 256 \
+              "oranges-macos-arm64" \
+              "oranges-${TAG}-macos-arm64.tar.gz" \
+              "oranges-steam-bridge-${TAG}-macos-x86_64.tar.gz" > SHA256SUMS.txt
           )
           rm -rf dist/bundle
           ls -lh dist/
@@ -71,12 +89,14 @@ jobs:
             gh release upload "$TAG" \
               "dist/oranges-macos-arm64" \
               "dist/oranges-${TAG}-macos-arm64.tar.gz" \
+              "dist/oranges-steam-bridge-${TAG}-macos-x86_64.tar.gz" \
               "dist/SHA256SUMS.txt" \
               --clobber
           else
             gh release create "$TAG" \
               "dist/oranges-macos-arm64" \
               "dist/oranges-${TAG}-macos-arm64.tar.gz" \
+              "dist/oranges-steam-bridge-${TAG}-macos-x86_64.tar.gz" \
               "dist/SHA256SUMS.txt" \
               --target "$GITHUB_SHA" \
               --title "Oranges ${TAG}" \

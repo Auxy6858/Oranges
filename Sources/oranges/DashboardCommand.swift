@@ -24,6 +24,7 @@ struct DashboardCommand: ParsableCommand {
         let launcher = GameLauncher(paths: paths)
         let importer = GPTKImporter(paths: paths)
         let bridge = SteamBridge(paths: paths)
+        try? bridge.installBundledBridgeIfNeeded()
 
         var global = manager.loadGlobalConfig()
         let rootURL = steamRoot.map { URL(fileURLWithPath: InputPathParser.normalize($0), isDirectory: true) }

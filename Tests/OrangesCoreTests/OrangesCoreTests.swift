@@ -263,4 +263,31 @@ final class OrangesCoreTests: XCTestCase {
         let folders = VDFParser.value(forKey: "libraryfolders", in: parsed)
         XCTAssertEqual(folders?["0"]?["path"]?.stringValue, "/Volumes/FastSSD/Steam")
     }
+
+    func testBundledSteamBridgeAutoDiscoveryAndSeeding() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OrangesBundledBridgeTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let appSupportRoot = tempRoot.appendingPathComponent("app-support", isDirectory: true)
+        let bundledRoot = tempRoot.appendingPathComponent("release-bundle/steam-bridge", isDirectory: true)
+        let fm = FileManager.default
+
+        let unixDir = bundledRoot.appendingPathComponent("wine/x86_64-unix", isDirectory: true)
+        let win64Dir = bundledRoot.appendingPathComponent("wine/x86_64-windows", isDirectory: true)
+        try fm.createDirectory(at: unixDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: win64Dir, withIntermediateDirectories: true)
+        fm.createFile(atPath: unixDir.appendingPathComponent("lsteamclient.so").path, contents: Data([1, 2]))
+        fm.createFile(atPath: win64Dir.appendingPathComponent("lsteamclient.dll").path, contents: Data([3, 4]))
+
+        let paths = OrangesPaths(baseDirectory: appSupportRoot)
+        let bridge = SteamBridge(paths: paths, bundledBridgeDirectory: bundledRoot)
+
+        XCTAssertEqual(bridge.activeBridgeDirectory, bundledRoot)
+        XCTAssertTrue(bridge.status(checkRunningProcess: false).isInstalled)
+
+        try bridge.installBundledBridgeIfNeeded()
+        XCTAssertEqual(bridge.activeBridgeDirectory, paths.steamBridgeDirectory)
+        XCTAssertTrue(fm.fileExists(atPath: paths.steamBridgeWineDirectory.appendingPathComponent("x86_64-unix/lsteamclient.so").path))
+    }
 }

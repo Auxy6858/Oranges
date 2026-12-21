@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds Oranges' macOS Steam bridge (`lsteamclient` + `steam.exe`) for x86-64 Wine
-# and installs it into ~/Library/Application Support/Oranges/steam-bridge/.
+# Builds Oranges' macOS Steam bridge (`steam.exe` + 64-bit/32-bit `lsteamclient.dll` +
+# x86-64 `lsteamclient.so`) and installs it into ORANGES_BRIDGE_DIR
+# (default: ~/Library/Application Support/Oranges/steam-bridge).
 #
-# Prerequisites on macOS:
-#   brew install mingw-w64 git python3
+# Usage:
+#   ./scripts/build-steam-bridge.sh --fetch-wine
 #   WINE_SRC=/path/to/wine-source ./scripts/build-steam-bridge.sh
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,12 +14,36 @@ BRIDGE_SRC_DIR="$SCRIPT_DIR/steam-bridge"
 INSTALL_ROOT="${ORANGES_BRIDGE_DIR:-$HOME/Library/Application Support/Oranges/steam-bridge}"
 PROTON_REPO="${PROTON_REPO:-https://github.com/ValveSoftware/Proton.git}"
 PROTON_BRANCH="${PROTON_BRANCH:-proton_9.0}"
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/oranges-steam-bridge.XXXXXX")"
+WINE_REPO="${WINE_REPO:-https://github.com/ValveSoftware/wine.git}"
+WINE_BRANCH="${WINE_BRANCH:-proton_9.0}"
+MACOS_MIN="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
+FETCH_WINE=0
 
+for arg in "$@"; do
+    case "$arg" in
+        --fetch-wine) FETCH_WINE=1 ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            echo "Usage: $0 [--fetch-wine]" >&2
+            exit 1
+            ;;
+    esac
+done
+
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/oranges-steam-bridge.XXXXXX")"
 cleanup() {
     rm -rf "$WORK_DIR"
 }
 trap cleanup EXIT
+
+if command -v brew >/dev/null 2>&1; then
+    for formula in bison flex; do
+        prefix="$(brew --prefix "$formula" 2>/dev/null || true)"
+        if [[ -n "$prefix" && -d "$prefix/bin" ]]; then
+            export PATH="$prefix/bin:$PATH"
+        fi
+    done
+fi
 
 require_cmd() {
     if ! command -v "$1" >/dev/null 2>&1; then
@@ -28,6 +53,7 @@ require_cmd() {
 }
 
 require_cmd clang
+require_cmd clang++
 require_cmd git
 require_cmd python3
 require_cmd x86_64-w64-mingw32-gcc
@@ -45,13 +71,21 @@ x86_64-w64-mingw32-gcc -O2 -municode -Wall -Wextra \
 
 ARTIFACTS=("wine/x86_64-windows/steam.exe")
 
-if [[ -z "${WINE_SRC:-}" ]]; then
+if [[ -z "${WINE_SRC:-}" && "$FETCH_WINE" -eq 0 ]]; then
     echo ""
-    echo "Built steam.exe, but WINE_SRC is not set so lsteamclient.dll / lsteamclient.so were skipped."
-    echo "To build the full lsteamclient bridge (required for Steam DRM titles like Mirror's Edge):"
-    echo "  1. Check out or locate your Wine build tree (matching your installed x86-64 Wine)."
-    echo "  2. Re-run: WINE_SRC=/path/to/wine-source $0"
+    echo "Built steam.exe only. Pass --fetch-wine (or set WINE_SRC=/path/to/wine) to also build lsteamclient."
     exit 0
+fi
+
+require_cmd autoconf
+require_cmd bison
+require_cmd flex
+require_cmd i686-w64-mingw32-gcc
+
+if [[ -z "${WINE_SRC:-}" ]]; then
+    echo "==> Fetching Wine source ($WINE_REPO @ $WINE_BRANCH)..."
+    WINE_SRC="$WORK_DIR/wine-src"
+    git clone --depth 1 --branch "$WINE_BRANCH" "$WINE_REPO" "$WINE_SRC"
 fi
 
 if [[ ! -d "$WINE_SRC/dlls" ]]; then
@@ -65,46 +99,147 @@ git clone --depth 1 --filter=blob:none --sparse --branch "$PROTON_BRANCH" \
 git -C "$WORK_DIR/proton" sparse-checkout set lsteamclient
 PROTON_COMMIT="$(git -C "$WORK_DIR/proton" rev-parse HEAD)"
 
-echo "==> Adapting lsteamclient for macOS steamclient.dylib..."
+echo "==> Patching lsteamclient for macOS..."
 python3 - "$WORK_DIR/proton/lsteamclient" <<'PY'
 import pathlib, sys
 
 root = pathlib.Path(sys.argv[1])
-for path in root.rglob("*"):
-    if path.suffix not in {".c", ".cpp", ".h"}:
-        continue
-    text = path.read_text(encoding="utf-8", errors="ignore")
-    updated = text.replace("steamclient.so", "steamclient.dylib")
-    if updated != text:
-        path.write_text(updated, encoding="utf-8")
+
+makefile_in = root / "Makefile.in"
+mf = makefile_in.read_text(encoding="utf-8")
+if "UNIX_LIBS" not in mf:
+    updated = mf.replace(
+        "UNIXLIB   = lsteamclient.so\n",
+        "UNIXLIB   = lsteamclient.so\nUNIX_LIBS = -lc++\n",
+        1,
+    )
+    assert updated != mf, "Could not locate UNIXLIB line in lsteamclient/Makefile.in"
+    makefile_in.write_text(updated, encoding="utf-8")
+
+unixlib = root / "unixlib.cpp"
+ul = unixlib.read_text(encoding="utf-8")
+old_apple_block = """#ifdef __APPLE__
+    if (getenv( "STEAM_COMPAT_CLIENT_INSTALL_PATH" ))
+        snprintf( path, PATH_MAX, "%s/steamclient.dylib", getenv( "STEAM_COMPAT_CLIENT_INSTALL_PATH" ) );
+    else
+    {
+        WARN( "Old Steam client, falling back to DYLD environment to locate native steamclient "
+              "library\\n" );
+        strcpy( path, "steamclient.dylib" );
+    }"""
+
+new_apple_block = """#ifdef __APPLE__
+    if (getenv( "ORANGES_STEAMCLIENT_DYLIB" ) && getenv( "ORANGES_STEAMCLIENT_DYLIB" )[0])
+        snprintf( path, PATH_MAX, "%s", getenv( "ORANGES_STEAMCLIENT_DYLIB" ) );
+    else if (getenv( "STEAM_CLIENT_DYLIB" ) && getenv( "STEAM_CLIENT_DYLIB" )[0])
+        snprintf( path, PATH_MAX, "%s", getenv( "STEAM_CLIENT_DYLIB" ) );
+    else if (getenv( "STEAM_COMPAT_CLIENT_INSTALL_PATH" ) && getenv( "STEAM_COMPAT_CLIENT_INSTALL_PATH" )[0])
+        snprintf( path, PATH_MAX, "%s/steamclient.dylib", getenv( "STEAM_COMPAT_CLIENT_INSTALL_PATH" ) );
+    else if (getenv( "HOME" ))
+        snprintf( path, PATH_MAX, "%s/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS/steamclient.dylib", getenv( "HOME" ) );
+    else
+        strcpy( path, "/Applications/Steam.app/Contents/MacOS/steamclient.dylib" );"""
+
+assert old_apple_block in ul, "Could not locate __APPLE__ block in lsteamclient/unixlib.cpp"
+unixlib.write_text(ul.replace(old_apple_block, new_apple_block, 1), encoding="utf-8")
 PY
 
-echo "==> Staging lsteamclient into Wine source tree ($WINE_SRC/dlls/lsteamclient)..."
+echo "==> Staging lsteamclient into Wine source tree..."
 rm -rf "$WINE_SRC/dlls/lsteamclient"
 cp -R "$WORK_DIR/proton/lsteamclient" "$WINE_SRC/dlls/lsteamclient"
 
-echo "==> Building lsteamclient inside Wine tree..."
-if [[ -f "$WINE_SRC/dlls/lsteamclient/Makefile" ]]; then
-    make -C "$WINE_SRC/dlls/lsteamclient" -j"$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
-else
-    echo "Note: Run ./configure in $WINE_SRC with lsteamclient enabled, then build dlls/lsteamclient."
-    echo "Once built, copy:"
-    echo "  x86_64-unix/lsteamclient.so   -> $INSTALL_ROOT/wine/x86_64-unix/"
-    echo "  x86_64-windows/lsteamclient.dll -> $INSTALL_ROOT/wine/x86_64-windows/"
-    echo "  i386-windows/lsteamclient.dll -> $INSTALL_ROOT/wine/i386-windows/"
-    exit 0
+python3 - "$WINE_SRC/configure.ac" <<'PY'
+import pathlib, sys
+
+ac_path = pathlib.Path(sys.argv[1])
+text = ac_path.read_text(encoding="utf-8")
+entry = "WINE_CONFIG_MAKEFILE(dlls/lsteamclient)\n"
+if entry not in text:
+    anchor = "WINE_CONFIG_MAKEFILE(dlls/localui/tests)\n"
+    assert anchor in text, "Could not locate dlls/localui/tests anchor in configure.ac"
+    text = text.replace(anchor, anchor + entry, 1)
+    ac_path.write_text(text, encoding="utf-8")
+PY
+
+echo "==> Generating Wine configure script..."
+(cd "$WINE_SRC" && autoconf)
+
+WINE_BUILD="$WORK_DIR/wine-build"
+mkdir -p "$WINE_BUILD"
+JOBS="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"
+
+RUN_PREFIX=()
+if [[ "$(uname -m)" == "arm64" ]]; then
+    if arch -x86_64 /usr/bin/true 2>/dev/null; then
+        RUN_PREFIX=(arch -x86_64)
+    else
+        echo "Error: Building x86-64 Wine lsteamclient on Apple Silicon requires Rosetta 2 (install via softwareupdate --install-rosetta)." >&2
+        exit 1
+    fi
 fi
 
-for rel in \
-    "x86_64-unix/lsteamclient.so" \
-    "x86_64-windows/lsteamclient.dll" \
-    "i386-windows/lsteamclient.dll"; do
-    src="$WINE_SRC/dlls/lsteamclient/$rel"
-    if [[ -f "$src" ]]; then
-        cp "$src" "$INSTALL_ROOT/wine/$rel"
-        ARTIFACTS+=("wine/$rel")
-    fi
-done
+echo "==> Configuring x86-64 Wine build for lsteamclient (64-bit + 32-bit WoW64)..."
+(
+    cd "$WINE_BUILD"
+    "${RUN_PREFIX[@]}" "$WINE_SRC/configure" \
+        --enable-win64 \
+        --enable-archs=i386,x86_64 \
+        --disable-tests \
+        --without-x \
+        --without-freetype \
+        --without-gnutls \
+        --without-vulkan \
+        --without-opengl \
+        --without-coreaudio \
+        --without-oss \
+        --without-cups \
+        --without-dbus \
+        --without-fontconfig \
+        --without-gstreamer \
+        --without-krb5 \
+        --without-ldap \
+        --without-pcap \
+        --without-pcsclite \
+        --without-pulse \
+        --without-sane \
+        --without-sdl \
+        --without-udev \
+        --without-usb \
+        --without-v4l2 \
+        --without-wayland \
+        CC="clang -arch x86_64 -mmacosx-version-min=$MACOS_MIN" \
+        CXX="clang++ -arch x86_64 -mmacosx-version-min=$MACOS_MIN" \
+        CROSSCC="x86_64-w64-mingw32-gcc" \
+        i386_CC="i686-w64-mingw32-gcc" \
+        x86_64_CC="x86_64-w64-mingw32-gcc"
+)
+
+echo "==> Building lsteamclient.dll (x86_64 & i386) and lsteamclient.so (x86_64 macOS)..."
+(
+    cd "$WINE_BUILD"
+    "${RUN_PREFIX[@]}" make -j"$JOBS" \
+        dlls/lsteamclient/x86_64-windows/lsteamclient.dll \
+        dlls/lsteamclient/i386-windows/lsteamclient.dll \
+        dlls/lsteamclient/lsteamclient.so
+)
+
+cp "$WINE_BUILD/dlls/lsteamclient/lsteamclient.so" "$INSTALL_ROOT/wine/x86_64-unix/lsteamclient.so"
+cp "$WINE_BUILD/dlls/lsteamclient/x86_64-windows/lsteamclient.dll" "$INSTALL_ROOT/wine/x86_64-windows/lsteamclient.dll"
+cp "$WINE_BUILD/dlls/lsteamclient/i386-windows/lsteamclient.dll" "$INSTALL_ROOT/wine/i386-windows/lsteamclient.dll"
+
+ARTIFACTS+=(
+    "wine/x86_64-unix/lsteamclient.so"
+    "wine/x86_64-windows/lsteamclient.dll"
+    "wine/i386-windows/lsteamclient.dll"
+)
+
+echo "==> Verifying built bridge artifacts..."
+lipo -info "$INSTALL_ROOT/wine/x86_64-unix/lsteamclient.so"
+file "$INSTALL_ROOT/wine/x86_64-unix/lsteamclient.so" \
+     "$INSTALL_ROOT/wine/x86_64-windows/lsteamclient.dll" \
+     "$INSTALL_ROOT/wine/i386-windows/lsteamclient.dll" \
+     "$INSTALL_ROOT/wine/x86_64-windows/steam.exe"
 
 python3 - "$INSTALL_ROOT/bridge-meta.json" "$PROTON_COMMIT" "${ARTIFACTS[@]}" <<'PY'
 import datetime, json, pathlib, sys

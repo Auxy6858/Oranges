@@ -197,7 +197,7 @@ public struct GameLauncher: Sendable {
             for (key, value) in bridgeEnv where key != "WINEDLLPATH" {
                 env[key] = value
             }
-            dllSearchPaths.append(paths.steamBridgeWineDirectory.path)
+            dllSearchPaths.append(steamBridge.activeWineDirectory.path)
             dllOverrides.append("lsteamclient=b")
         }
 

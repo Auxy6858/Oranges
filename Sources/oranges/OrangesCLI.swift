@@ -343,11 +343,13 @@ struct BridgeStatusCommand: ParsableCommand {
     mutating func run() throws {
         let paths = OrangesPaths()
         let bridge = SteamBridge(paths: paths)
+        try? bridge.installBundledBridgeIfNeeded()
         let status = bridge.status()
 
         print("Steam Bridge: \(status.isReady ? "READY" : "NOT READY")")
-        print("  Native steamclient.dylib: \(status.nativeSteamDylib?.path ?? "not found")")
-        print("  Native Steam running:     \(status.isNativeSteamRunning ? "yes" : "no")")
+        print("  Bridge directory:              \(status.bridgeDirectory.path)")
+        print("  Native steamclient.dylib:      \(status.nativeSteamDylib?.path ?? "not found")")
+        print("  Native Steam running:          \(status.isNativeSteamRunning ? "yes" : "no")")
         print("  x86_64-unix/lsteamclient.so:   \(status.hasUnixModule ? "present" : "missing")")
         print("  x86_64-windows/lsteamclient.dll: \(status.hasWin64DLL ? "present" : "missing")")
         print("  i386-windows/lsteamclient.dll:   \(status.hasWin32DLL ? "present (32-bit ready)" : "missing")")

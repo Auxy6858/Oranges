@@ -19,6 +19,7 @@ public struct SteamBridgeStatus: Sendable, Equatable {
     public let hasWin64DLL: Bool
     public let hasWin32DLL: Bool
     public let steamHelperExe: URL?
+    public let bridgeDirectory: URL
 
     public var isInstalled: Bool {
         hasUnixModule && (hasWin64DLL || hasWin32DLL)
@@ -35,29 +36,72 @@ public struct SteamBridgeStatus: Sendable, Equatable {
 
 public struct SteamBridge: Sendable {
     public let paths: OrangesPaths
+    public let bundledBridgeDirectory: URL?
 
-    public init(paths: OrangesPaths = OrangesPaths()) {
+    public init(
+        paths: OrangesPaths = OrangesPaths(),
+        bundledBridgeDirectory: URL? = SteamBridge.defaultBundledBridgeDirectory()
+    ) {
         self.paths = paths
+        self.bundledBridgeDirectory = bundledBridgeDirectory
+    }
+
+    public static func defaultBundledBridgeDirectory() -> URL? {
+        guard let arg0 = CommandLine.arguments.first, !arg0.isEmpty else { return nil }
+        let executableURL = URL(fileURLWithPath: arg0).resolvingSymlinksInPath()
+        let sibling = executableURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("steam-bridge", isDirectory: true)
+        return FileManager.default.fileExists(atPath: sibling.path) ? sibling : nil
+    }
+
+    /// Returns the active bridge root: Application Support if installed there,
+    /// otherwise the bundled `steam-bridge/` sibling next to the `oranges` binary.
+    public var activeBridgeDirectory: URL {
+        if Self.hasCompiledBridge(in: paths.steamBridgeDirectory) {
+            return paths.steamBridgeDirectory
+        }
+        if let bundled = bundledBridgeDirectory, Self.hasCompiledBridge(in: bundled) {
+            return bundled
+        }
+        return paths.steamBridgeDirectory
+    }
+
+    public var activeWineDirectory: URL {
+        activeBridgeDirectory.appendingPathComponent("wine", isDirectory: true)
     }
 
     public var unixModuleURL: URL {
-        paths.steamBridgeWineDirectory
-            .appendingPathComponent("x86_64-unix/lsteamclient.so", isDirectory: false)
+        activeWineDirectory.appendingPathComponent("x86_64-unix/lsteamclient.so", isDirectory: false)
     }
 
     public var win64DLLURL: URL {
-        paths.steamBridgeWineDirectory
-            .appendingPathComponent("x86_64-windows/lsteamclient.dll", isDirectory: false)
+        activeWineDirectory.appendingPathComponent("x86_64-windows/lsteamclient.dll", isDirectory: false)
     }
 
     public var win32DLLURL: URL {
-        paths.steamBridgeWineDirectory
-            .appendingPathComponent("i386-windows/lsteamclient.dll", isDirectory: false)
+        activeWineDirectory.appendingPathComponent("i386-windows/lsteamclient.dll", isDirectory: false)
     }
 
     public var steamHelperURL: URL {
-        paths.steamBridgeWineDirectory
-            .appendingPathComponent("x86_64-windows/steam.exe", isDirectory: false)
+        activeWineDirectory.appendingPathComponent("x86_64-windows/steam.exe", isDirectory: false)
+    }
+
+    /// Copies a release-bundled `steam-bridge/` into Application Support on first run
+    /// so the bridge remains available even if the `oranges` binary is later moved.
+    public func installBundledBridgeIfNeeded() throws {
+        guard !Self.hasCompiledBridge(in: paths.steamBridgeDirectory),
+              let bundled = bundledBridgeDirectory,
+              Self.hasCompiledBridge(in: bundled) else {
+            return
+        }
+
+        let fm = FileManager.default
+        try paths.ensureBaseDirectories()
+        if fm.fileExists(atPath: paths.steamBridgeDirectory.path) {
+            try fm.removeItem(at: paths.steamBridgeDirectory)
+        }
+        try fm.copyItem(at: bundled, to: paths.steamBridgeDirectory)
     }
 
     public func locateNativeSteamClientDylib() -> URL? {
@@ -98,12 +142,14 @@ public struct SteamBridge: Sendable {
             hasUnixModule: fm.fileExists(atPath: unixModuleURL.path),
             hasWin64DLL: fm.fileExists(atPath: win64DLLURL.path),
             hasWin32DLL: fm.fileExists(atPath: win32DLLURL.path),
-            steamHelperExe: fm.fileExists(atPath: steamHelperURL.path) ? steamHelperURL : nil
+            steamHelperExe: fm.fileExists(atPath: steamHelperURL.path) ? steamHelperURL : nil,
+            bridgeDirectory: activeBridgeDirectory
         )
     }
 
     public func loadMetadata() -> SteamBridgeMetadata? {
-        guard let data = try? Data(contentsOf: paths.steamBridgeMetadataFile) else { return nil }
+        let metaURL = activeBridgeDirectory.appendingPathComponent("bridge-meta.json", isDirectory: false)
+        guard let data = try? Data(contentsOf: metaURL) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try? decoder.decode(SteamBridgeMetadata.self, from: data)
@@ -112,6 +158,8 @@ public struct SteamBridge: Sendable {
     /// Installs the bridge DLLs into a bottle's `system32` (64-bit) and `syswow64` (32-bit)
     /// directories so both 64-bit and 32-bit WoW64 games resolve `lsteamclient.dll`.
     public func installIntoBottle(id bottleID: String) throws {
+        try? installBundledBridgeIfNeeded()
+
         let fm = FileManager.default
         let driveC = paths.bottleDirectory(for: bottleID).appendingPathComponent("drive_c", isDirectory: true)
         guard fm.fileExists(atPath: driveC.path) else { return }
@@ -135,19 +183,23 @@ public struct SteamBridge: Sendable {
         steamRoot: URL,
         existingDLLPath: String?
     ) -> [String: String] {
+        let nativeDylib = locateNativeSteamClientDylib()
+        // Proton's macOS lsteamclient loads `$STEAM_COMPAT_CLIENT_INSTALL_PATH/steamclient.dylib`.
+        let clientInstallPath = nativeDylib?.deletingLastPathComponent().path ?? steamRoot.path
+
         var env: [String: String] = [
             "SteamAppId": appID,
             "SteamGameId": appID,
-            "STEAM_COMPAT_CLIENT_INSTALL_PATH": steamRoot.path,
+            "STEAM_COMPAT_CLIENT_INSTALL_PATH": clientInstallPath,
             "STEAM_COMPAT_DATA_PATH": paths.bottleDirectory(for: bottleID).path,
         ]
 
-        if let dylib = locateNativeSteamClientDylib() {
-            env["ORANGES_STEAMCLIENT_DYLIB"] = dylib.path
-            env["STEAM_CLIENT_DYLIB"] = dylib.path
+        if let nativeDylib {
+            env["ORANGES_STEAMCLIENT_DYLIB"] = nativeDylib.path
+            env["STEAM_CLIENT_DYLIB"] = nativeDylib.path
         }
 
-        let bridgeWinePath = paths.steamBridgeWineDirectory.path
+        let bridgeWinePath = activeWineDirectory.path
         if let existingDLLPath, !existingDLLPath.isEmpty {
             env["WINEDLLPATH"] = "\(bridgeWinePath):\(existingDLLPath)"
         } else {
@@ -155,6 +207,15 @@ public struct SteamBridge: Sendable {
         }
 
         return env
+    }
+
+    private static func hasCompiledBridge(in root: URL) -> Bool {
+        let fm = FileManager.default
+        let wineDir = root.appendingPathComponent("wine", isDirectory: true)
+        let unix = wineDir.appendingPathComponent("x86_64-unix/lsteamclient.so").path
+        let win64 = wineDir.appendingPathComponent("x86_64-windows/lsteamclient.dll").path
+        let win32 = wineDir.appendingPathComponent("i386-windows/lsteamclient.dll").path
+        return fm.fileExists(atPath: unix) && (fm.fileExists(atPath: win64) || fm.fileExists(atPath: win32))
     }
 
     private func copyReplacing(from source: URL, to destination: URL) throws {

@@ -29,27 +29,30 @@ The compiled CLI binary is located at `.build/release/oranges`.
 ## GitHub Releases & CI
 
 - Every push to `main` runs `.github/workflows/ci.yml` (`swift test` and `swift build -c release --arch arm64` on `macos-latest`).
-- Pushing a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) or manually triggering **Release** in GitHub Actions builds and uploads `oranges-macos-arm64`, `oranges-<tag>-macos-arm64.tar.gz`, and `SHA256SUMS.txt` to **GitHub Releases**.
+- Pushing a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) or manually triggering **Release** in GitHub Actions builds and uploads:
+  - `oranges-<tag>-macos-arm64.tar.gz` — complete drop-in bundle containing `oranges`, the pre-compiled macOS Steam bridge (`steam-bridge/`), and docs
+  - `oranges-macos-arm64` — standalone CLI binary
+  - `oranges-steam-bridge-<tag>-macos-x86_64.tar.gz` — standalone pre-compiled Steam bridge archive
+  - `SHA256SUMS.txt`
 
-## Setting Up the Steam Bridge (for Steam-DRM Games like Mirror's Edge)
+## Using the Pre-Bundled Steam Bridge (for Steam-DRM Games like Mirror's Edge)
 
-1. Install the build tools on your Mac:
-   ```bash
-   brew install mingw-w64 git python3
-   ```
-2. Build `steam.exe` and `lsteamclient` (64-bit + 32-bit) against your Wine source tree:
-   ```bash
-   WINE_SRC=/path/to/wine-source ./scripts/build-steam-bridge.sh
-   ```
-3. Verify the bridge and make sure native macOS Steam is open and signed in:
-   ```bash
-   oranges bridge status
-   ```
-4. Launch *Mirror's Edge* (AppID `17410`) directly from the dashboard or CLI:
-   ```bash
-   oranges run 17410
-   ```
-   *(Tip: Turn off hardware PhysX in Mirror's Edge's in-game video settings on Apple Silicon.)*
+If you download `oranges-<tag>-macos-arm64.tar.gz` from **Releases**, the Steam bridge (`steam.exe` + 64-bit & 32-bit `lsteamclient.dll` + x86-64 `lsteamclient.so`) is **already compiled and bundled**. On first run, `oranges` automatically copies `steam-bridge/` into `~/Library/Application Support/Oranges/steam-bridge/`.
+
+To build the bridge manually from source instead:
+
+```bash
+brew install mingw-w64 bison flex autoconf git python3
+./scripts/build-steam-bridge.sh --fetch-wine
+```
+
+Verify the bridge and make sure native macOS Steam is open and signed in, then play:
+
+```bash
+oranges bridge status
+oranges run 17410
+```
+*(Tip: Turn off hardware PhysX in Mirror's Edge's in-game video settings on Apple Silicon.)*
 
 ## Quick Start
 
