@@ -101,7 +101,7 @@ Logs are written to `~/Library/Application Support/Oranges/logs/<bottleID>.log`.
   - `ProcessRunner.swift` — Thread-safe subprocess execution with log teeing
   - `InputPathParser.swift` — Drag-and-drop terminal path normalizer
 - `Sources/oranges/` — `swift-argument-parser` CLI and interactive terminal dashboard
-- `.github/` — CI-only: workflows, `scripts/build-msteamclient.sh`, and `msteamclient/steam_helper.c`
+- `.github/` — CI-only: workflows, `.github/scripts/build-msteamclient.sh`, and `msteamclient/steam_helper.c`
 - `Tests/OrangesCoreTests/` — Unit tests
 
 ## Licensing Note

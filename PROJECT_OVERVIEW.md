@@ -133,11 +133,6 @@ oranges (native ARM64 Swift CLI)
    ```
 2. **Import D3DMetal (optional, required for DX12):**
    Run `.build/release/oranges`, select **Import GPTK / D3DMetal**, download the DMG from Apple Developer, and drag-and-drop it into Terminal.
-3. **Build the Steam bridge (required for Steam-DRM titles like *Mirror's Edge*):**
-   ```bash
-   brew install mingw-w64 git python3
-   WINE_SRC=/path/to/wine-source ./scripts/build-msteamclient.sh
-   .build/release/oranges bridge status
-   ```
+3. **Steam bridge:** `msteamclient` is compiled by CI and bundled in release archives; users never build it. Verify with `oranges bridge status`.
 4. **Launch a game:**
    Ensure native macOS Steam is running and signed in, then run `.build/release/oranges` and pick the game with `↑`/`↓` + `Enter` (or run `.build/release/oranges run 17410`).
