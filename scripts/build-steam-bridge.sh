@@ -161,8 +161,8 @@ if entry not in text:
     ac_path.write_text(text, encoding="utf-8")
 PY
 
-echo "==> Generating Wine configure script..."
-(cd "$WINE_SRC" && autoconf)
+echo "==> Generating Wine configure script and config.h.in..."
+(cd "$WINE_SRC" && autoheader && autoconf)
 
 WINE_BUILD="$WORK_DIR/wine-build"
 mkdir -p "$WINE_BUILD"
@@ -215,16 +215,21 @@ echo "==> Configuring x86-64 Wine build for lsteamclient (64-bit + 32-bit WoW64)
         x86_64_CC="x86_64-w64-mingw32-gcc"
 )
 
-echo "==> Building lsteamclient.dll (x86_64 & i386) and lsteamclient.so (x86_64 macOS)..."
+UNIX_TARGET="dlls/lsteamclient/lsteamclient.so"
+if grep -q '^dlls/lsteamclient/x86_64-unix/lsteamclient.so:' "$WINE_BUILD/Makefile"; then
+    UNIX_TARGET="dlls/lsteamclient/x86_64-unix/lsteamclient.so"
+fi
+
+echo "==> Building lsteamclient.dll (x86_64 & i386) and $UNIX_TARGET..."
 (
     cd "$WINE_BUILD"
     "${RUN_PREFIX[@]}" make -j"$JOBS" \
         dlls/lsteamclient/x86_64-windows/lsteamclient.dll \
         dlls/lsteamclient/i386-windows/lsteamclient.dll \
-        dlls/lsteamclient/lsteamclient.so
+        "$UNIX_TARGET"
 )
 
-cp "$WINE_BUILD/dlls/lsteamclient/lsteamclient.so" "$INSTALL_ROOT/wine/x86_64-unix/lsteamclient.so"
+cp "$WINE_BUILD/$UNIX_TARGET" "$INSTALL_ROOT/wine/x86_64-unix/lsteamclient.so"
 cp "$WINE_BUILD/dlls/lsteamclient/x86_64-windows/lsteamclient.dll" "$INSTALL_ROOT/wine/x86_64-windows/lsteamclient.dll"
 cp "$WINE_BUILD/dlls/lsteamclient/i386-windows/lsteamclient.dll" "$INSTALL_ROOT/wine/i386-windows/lsteamclient.dll"
 
