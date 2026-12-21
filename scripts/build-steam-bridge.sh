@@ -14,8 +14,8 @@ BRIDGE_SRC_DIR="$SCRIPT_DIR/steam-bridge"
 INSTALL_ROOT="${ORANGES_BRIDGE_DIR:-$HOME/Library/Application Support/Oranges/steam-bridge}"
 PROTON_REPO="${PROTON_REPO:-https://github.com/ValveSoftware/Proton.git}"
 PROTON_BRANCH="${PROTON_BRANCH:-proton_9.0}"
-WINE_REPO="${WINE_REPO:-https://github.com/ValveSoftware/wine.git}"
-WINE_BRANCH="${WINE_BRANCH:-proton_9.0}"
+WINE_REPO="${WINE_REPO:-https://github.com/wine-mirror/wine.git}"
+WINE_BRANCH="${WINE_BRANCH:-wine-9.0}"
 MACOS_MIN="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 FETCH_WINE=0
 
